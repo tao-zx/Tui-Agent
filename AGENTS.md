@@ -13,7 +13,7 @@
 
 以下是计划中的命令，待程序实现后再确认：
 
-- 启动：`python main.py`
+- 启动：`python main.py --workspace .`
 - 测试：`python -m unittest discover -s tests`
 
 启动时指定的工作目录是 Agent 文件工具可以访问的范围。程序入口或配置发生变化时，同步更新 README 中的运行说明。

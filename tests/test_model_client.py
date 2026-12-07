@@ -53,7 +53,7 @@ class GetReplyTests(unittest.TestCase):
     def test_invalid_response_is_reported(self, mock_urlopen):
         mock_urlopen.return_value = io.BytesIO(b'{"choices": []}')
 
-        with self.assertRaisesRegex(ModelRequestError, "缺少回复内容"):
+        with self.assertRaisesRegex(ModelRequestError, "缺少 assistant 消息"):
             get_reply(self.config, [{"role": "user", "content": "hello"}])
 
 
