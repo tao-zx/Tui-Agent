@@ -35,7 +35,13 @@ $env:OPENAI_MODEL = "deepseek-chat"
 
 ## 运行
 
-实现项目入口后补充启动命令和 API 配置步骤。
+在项目根目录运行：
+
+```powershell
+python main.py
+```
+
+程序会读取一条输入，向模型发送请求并显示回复。运行前需要按上面的说明配置 API 环境变量。
 
 ## 测试
 
