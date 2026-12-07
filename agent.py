@@ -1,8 +1,12 @@
 """Tool execution and the model-tool loop for the terminal agent."""
 
+import difflib
 import json
+import os
 import subprocess
+import tempfile
 from pathlib import Path, PureWindowsPath
+from stat import S_IMODE
 from typing import Any
 
 from config import AgentConfig
@@ -36,6 +40,37 @@ TOOL_SPECS: list[dict[str, Any]] = [
     {
         "type": "function",
         "function": {
+            "name": "write_file",
+            "description": "在工作目录内创建或整体写入 UTF-8 文本文件，写入前会展示 diff 并询问用户",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "相对于工作目录的文件路径"},
+                    "content": {"type": "string", "description": "要写入的完整文件内容"},
+                },
+                "required": ["path", "content"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "replace_in_file",
+            "description": "在工作目录内的文本文件中精确替换一段唯一内容，修改前会展示 diff 并询问用户",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "相对于工作目录的文件路径"},
+                    "old_text": {"type": "string", "description": "文件中需要被替换且只出现一次的原文"},
+                    "new_text": {"type": "string", "description": "用于替换的新内容"},
+                },
+                "required": ["path", "old_text", "new_text"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "read_file",
             "description": "读取工作目录内的 UTF-8 文本文件",
             "parameters": {
@@ -57,8 +92,8 @@ class ToolExecutionError(ValueError):
     """Raised when a requested tool cannot safely complete its operation."""
 
 
-def read_file(workspace: Path, path: str) -> str:
-    """Read a UTF-8 file after verifying it stays within the workspace."""
+def _safe_target(workspace: Path, path: str) -> Path:
+    """Resolve a relative path and ensure it stays in the workspace."""
     requested_path = Path(path)
     windows_path = PureWindowsPath(path)
     if requested_path.is_absolute() or windows_path.is_absolute() or windows_path.drive:
@@ -76,11 +111,111 @@ def read_file(workspace: Path, path: str) -> str:
         if part == ".env" or (part.startswith(".env.") and part != ".env.example"):
             raise ToolExecutionError("拒绝读取可能包含密钥的环境配置文件")
 
+    return target
+
+
+def read_file(workspace: Path, path: str) -> str:
+    """Read a UTF-8 file after verifying it stays within the workspace."""
+    target = _safe_target(workspace, path)
     if not target.exists():
         raise FileNotFoundError(f"文件不存在：{path}")
     if not target.is_file():
         raise ToolExecutionError("目标不是文件")
     return target.read_text(encoding="utf-8")
+
+
+def _write_diff(path: str, old_content: str, new_content: str) -> str:
+    diff = difflib.unified_diff(
+        old_content.splitlines(keepends=True),
+        new_content.splitlines(keepends=True),
+        fromfile=f"a/{path}" if old_content else "/dev/null",
+        tofile=f"b/{path}",
+    )
+    return "".join(diff)
+
+
+def _confirm_file_change(path: str, diff: str) -> bool:
+    print(f"\n准备修改文件：{path}")
+    print("Diff：")
+    print(diff if diff else "（内容没有变化）")
+    try:
+        answer = input("应用这个修改吗？输入 y 应用，其他任意键拒绝：").strip().lower()
+    except (EOFError, KeyboardInterrupt):
+        return False
+    return answer == "y"
+
+
+def _atomic_write(target: Path, content: str) -> None:
+    """Write a file through a temporary sibling and replace it atomically."""
+    original_mode = S_IMODE(target.stat().st_mode) if target.exists() else None
+    file_descriptor, temporary_name = tempfile.mkstemp(
+        prefix=f".{target.name}.", suffix=".tmp", dir=target.parent
+    )
+    temporary_path = Path(temporary_name)
+    try:
+        if original_mode is not None:
+            os.chmod(temporary_path, original_mode)
+        with os.fdopen(file_descriptor, "w", encoding="utf-8", newline="") as stream:
+            stream.write(content)
+        os.replace(temporary_path, target)
+    except Exception:
+        try:
+            os.close(file_descriptor)
+        except OSError:
+            pass
+        temporary_path.unlink(missing_ok=True)
+        raise
+
+
+def write_file(workspace: Path, path: str, content: str) -> str:
+    """Create or replace a UTF-8 file after showing its diff for approval."""
+    if not isinstance(content, str):
+        raise ToolExecutionError("content 必须是字符串")
+    target = _safe_target(workspace, path)
+    if target.exists() and not target.is_file():
+        raise ToolExecutionError("目标不是文件")
+    if not target.parent.is_dir():
+        raise ToolExecutionError("目标文件的父目录不存在")
+
+    old_content = target.read_text(encoding="utf-8") if target.exists() else ""
+    diff = _write_diff(path, old_content, content)
+    if not diff:
+        return "文件内容没有变化。"
+    if not _confirm_file_change(path, diff):
+        return "用户拒绝修改文件。"
+
+    _atomic_write(target, content)
+    return f"文件已更新：{path}"
+
+
+def replace_in_file(workspace: Path, path: str, old_text: str, new_text: str) -> str:
+    """Replace one unique text occurrence after showing its diff for approval."""
+    if not isinstance(old_text, str) or not isinstance(new_text, str):
+        raise ToolExecutionError("old_text 和 new_text 必须是字符串")
+    if not old_text:
+        raise ToolExecutionError("old_text 不能为空")
+
+    target = _safe_target(workspace, path)
+    if not target.exists():
+        raise FileNotFoundError(f"文件不存在：{path}")
+    if not target.is_file():
+        raise ToolExecutionError("目标不是文件")
+
+    old_content = target.read_text(encoding="utf-8")
+    occurrences = old_content.count(old_text)
+    if occurrences != 1:
+        raise ToolExecutionError(
+            f"原文必须在文件中恰好出现一次，实际出现 {occurrences} 次"
+        )
+    new_content = old_content.replace(old_text, new_text, 1)
+    diff = _write_diff(path, old_content, new_content)
+    if not diff:
+        return "文件内容没有变化。"
+    if not _confirm_file_change(path, diff):
+        return "用户拒绝修改文件。"
+
+    _atomic_write(target, new_content)
+    return f"文件已更新：{path}"
 
 
 def _tool_result(name: str, arguments: Any, workspace: Path) -> str:
@@ -95,6 +230,25 @@ def _tool_result(name: str, arguments: Any, workspace: Path) -> str:
             if not isinstance(arguments.get("command"), str):
                 raise ToolExecutionError("run_command 需要字符串参数 command")
             result = run_command(workspace, arguments["command"])
+        elif name == "write_file":
+            if not isinstance(arguments.get("path"), str):
+                raise ToolExecutionError("write_file 需要字符串参数 path")
+            if not isinstance(arguments.get("content"), str):
+                raise ToolExecutionError("write_file 需要字符串参数 content")
+            result = write_file(workspace, arguments["path"], arguments["content"])
+        elif name == "replace_in_file":
+            if not isinstance(arguments.get("path"), str):
+                raise ToolExecutionError("replace_in_file 需要字符串参数 path")
+            if not isinstance(arguments.get("old_text"), str):
+                raise ToolExecutionError("replace_in_file 需要字符串参数 old_text")
+            if not isinstance(arguments.get("new_text"), str):
+                raise ToolExecutionError("replace_in_file 需要字符串参数 new_text")
+            result = replace_in_file(
+                workspace,
+                arguments["path"],
+                arguments["old_text"],
+                arguments["new_text"],
+            )
         else:
             raise ToolExecutionError(f"未知工具：{name}")
     except (OSError, RuntimeError, UnicodeError, ToolExecutionError) as error:

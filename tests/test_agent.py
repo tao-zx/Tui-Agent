@@ -6,7 +6,14 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from agent import ToolExecutionError, read_file, run_agent, run_command
+from agent import (
+    ToolExecutionError,
+    read_file,
+    replace_in_file,
+    run_agent,
+    run_command,
+    write_file,
+)
 from config import AgentConfig
 from model_client import ChatCompletion
 
@@ -209,6 +216,69 @@ class RunCommandTests(unittest.TestCase):
         self.assertIn("用户拒绝", messages[2]["content"])
         self.assertEqual(get_completion.call_count, 2)
         subprocess_run.assert_not_called()
+
+
+class FileChangeTests(unittest.TestCase):
+    def test_write_file_shows_diff_and_writes_after_approval(self):
+        with tempfile.TemporaryDirectory() as directory:
+            workspace = Path(directory)
+            target = workspace / "notes.txt"
+            target.write_text("before\n", encoding="utf-8")
+            output = io.StringIO()
+            with (
+                patch("builtins.input", return_value="y"),
+                contextlib.redirect_stdout(output),
+            ):
+                result = write_file(workspace, "notes.txt", "after\n")
+
+            self.assertEqual(target.read_text(encoding="utf-8"), "after\n")
+            self.assertIn("-before", output.getvalue())
+            self.assertIn("+after", output.getvalue())
+            self.assertIn("文件已更新", result)
+
+    def test_write_file_does_not_change_file_after_rejection(self):
+        with tempfile.TemporaryDirectory() as directory:
+            workspace = Path(directory)
+            target = workspace / "notes.txt"
+            target.write_text("before\n", encoding="utf-8")
+            with (
+                patch("builtins.input", return_value="n"),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                result = write_file(workspace, "notes.txt", "after\n")
+
+            self.assertEqual(target.read_text(encoding="utf-8"), "before\n")
+            self.assertIn("用户拒绝", result)
+
+    def test_replace_in_file_requires_unique_match_and_applies_change(self):
+        with tempfile.TemporaryDirectory() as directory:
+            workspace = Path(directory)
+            target = workspace / "notes.txt"
+            target.write_text("status: old\n", encoding="utf-8")
+            with (
+                patch("builtins.input", return_value="y"),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                result = replace_in_file(workspace, "notes.txt", "old", "new")
+
+            self.assertEqual(target.read_text(encoding="utf-8"), "status: new\n")
+            self.assertIn("文件已更新", result)
+
+            target.write_text("old and old\n", encoding="utf-8")
+            with self.assertRaisesRegex(ToolExecutionError, "恰好出现一次"):
+                replace_in_file(workspace, "notes.txt", "old", "new")
+
+    def test_file_change_rejects_path_outside_workspace_before_prompt(self):
+        with tempfile.TemporaryDirectory() as directory:
+            workspace = Path(directory) / "workspace"
+            workspace.mkdir()
+            with (
+                patch("builtins.input") as user_input,
+                self.assertRaisesRegex(ToolExecutionError, "工作目录之外"),
+            ):
+                write_file(workspace, "../outside.txt", "content")
+
+            user_input.assert_not_called()
 
 
 if __name__ == "__main__":
