@@ -3,6 +3,7 @@
 import difflib
 import json
 import os
+import re
 import subprocess
 import tempfile
 from pathlib import Path, PureWindowsPath
@@ -18,6 +19,19 @@ MAX_TOOL_RESULT = 4000
 MAX_DISPLAY_RESULT = 500
 COMMAND_TIMEOUT_SECONDS = 30
 MAX_COMMAND_OUTPUT = 3000
+
+DANGEROUS_COMMAND_PATTERNS = [
+    (
+        re.compile(r"(?i)\brm\s+-[a-z]*(?=[a-z]*r)(?=[a-z]*f)[a-z]*\b"),
+        "递归强制删除命令 rm -rf",
+    ),
+    (re.compile(r"(?i)\bsudo\b"), "sudo 会以更高权限运行命令"),
+    (re.compile(r"(?i)\bgit\s+push\b"), "git push 会向远程仓库推送提交"),
+    (
+        re.compile(r"(?i)\bremove-item\b(?=.*-recurse)(?=.*-force)"),
+        "Remove-Item -Recurse -Force 会递归强制删除文件",
+    ),
+]
 
 TOOL_SPECS: list[dict[str, Any]] = [
     {
@@ -264,7 +278,10 @@ def run_command(workspace: Path, command: str) -> str:
     if not command.strip():
         raise ToolExecutionError("命令不能为空")
 
+    warnings = _dangerous_command_warnings(command)
     print(f"\n即将运行命令：\n  {command}\n工作目录：{workspace}")
+    for warning in warnings:
+        print(f"\n⚠️ 危险操作警告：{warning}")
     try:
         approval = input("允许执行吗？输入 y 执行，其他任意键拒绝：").strip().lower()
     except (EOFError, KeyboardInterrupt):
@@ -293,6 +310,20 @@ def run_command(workspace: Path, command: str) -> str:
 
     output = _command_output(completed.stdout, completed.stderr)
     return _format_command_result(f"退出码：{completed.returncode}", output)
+
+
+def _dangerous_command_warnings(command: str) -> list[str]:
+    warnings = [
+        warning
+        for pattern, warning in DANGEROUS_COMMAND_PATTERNS
+        if pattern.search(command)
+    ]
+    normalized = command.lower().replace("/", "\\")
+    if re.search(r"(?i)(?<![\w.-])\.ssh(?:\\|\.|$|\b)", normalized):
+        warnings.append("命令涉及 .ssh 路径，可能读取或修改 SSH 密钥")
+    if re.search(r"(?i)(?<![\w.-])\.env(?!\.example\b)(?:\.[\w-]+)?(?:\\|$|\b)", normalized):
+        warnings.append("命令涉及 .env 配置，可能读取或修改 API 密钥")
+    return warnings
 
 
 def _command_output(stdout: str | bytes | None, stderr: str | bytes | None) -> str:

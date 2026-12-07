@@ -173,6 +173,32 @@ class RunCommandTests(unittest.TestCase):
         self.assertLess(len(result), 3300)
         self.assertIn("已截断", result)
 
+    def test_dangerous_commands_show_warnings_before_confirmation(self):
+        dangerous_commands = [
+            ("rm -rf build", "rm -rf"),
+            ("rm -fr build", "rm -rf"),
+            ("sudo apt install package", "sudo"),
+            ("git push origin main", "git push"),
+            ("cat .env", ".env 配置"),
+            ("type C:\\Users\\me\\.ssh\\id_rsa", ".ssh 路径"),
+            ("Remove-Item build -Recurse -Force", "Remove-Item"),
+        ]
+
+        for command, expected_warning in dangerous_commands:
+            with self.subTest(command=command):
+                output = io.StringIO()
+                with (
+                    patch("builtins.input", return_value="n"),
+                    patch("agent.subprocess.run") as subprocess_run,
+                    contextlib.redirect_stdout(output),
+                ):
+                    result = run_command(Path.cwd(), command)
+
+                self.assertIn("危险操作警告", output.getvalue())
+                self.assertIn(expected_warning, output.getvalue())
+                self.assertIn("用户拒绝", result)
+                subprocess_run.assert_not_called()
+
     def test_tool_call_rejection_is_returned_to_model(self):
         config = AgentConfig(
             base_url="https://api.deepseek.com",
