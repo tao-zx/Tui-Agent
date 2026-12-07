@@ -1,6 +1,6 @@
 # TUI Agent
 
-一个通过 DeepSeek API 提供终端对话和工具调用能力的 Python Agent。项目按综合任务要求逐步开发中。
+一个通过 OpenAI 兼容的 Chat Completions API 提供终端对话和工具调用能力的 Python Agent。可配置兼容此接口的模型服务。
 
 ## 功能进度
 
@@ -15,18 +15,18 @@
 ## 环境要求
 
 - Python 3.10 或更高版本
-- DeepSeek API
+- 提供 OpenAI 兼容 Chat Completions 接口的模型服务及其 API 凭据
 - 项目只使用 Python 标准库，不需要安装第三方依赖
 
 ## API 配置
 
-程序从环境变量读取 API 地址、密钥和模型名。课程中已配置过这些变量时，可以沿用现有配置。变量名为：
+程序从环境变量读取 API 地址、密钥和模型名。变量名采用 `OPENAI_` 前缀，但不要求使用 OpenAI 服务；请按所选服务商提供的兼容接口地址和模型名填写：
 
 - `OPENAI_BASE_URL`
 - `OPENAI_API_KEY`
 - `OPENAI_MODEL`
 
-`.env.example` 是不含真实密钥的配置示例。PowerShell 中可以在启动程序前设置当前终端会话的变量：
+`.env.example` 使用 DeepSeek 作为示例，不含真实密钥。PowerShell 中可以在启动程序前设置当前终端会话的变量。使用其他兼容服务时，替换成该服务商提供的 API 地址、密钥和模型名：
 
 ```powershell
 $env:OPENAI_BASE_URL = "https://api.deepseek.com"

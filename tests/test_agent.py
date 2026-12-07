@@ -1,5 +1,6 @@
 import contextlib
 import io
+import locale
 import subprocess
 import tempfile
 import unittest
@@ -13,6 +14,7 @@ from agent import (
     run_agent,
     run_command,
     write_file,
+    _command_output,
 )
 from config import AgentConfig
 from model_client import ChatCompletion
@@ -146,6 +148,7 @@ class RunCommandTests(unittest.TestCase):
         self.assertIn("hello", result)
         self.assertEqual(subprocess_run.call_args.kwargs["cwd"], workspace)
         self.assertEqual(subprocess_run.call_args.kwargs["timeout"], 30)
+        self.assertFalse(subprocess_run.call_args.kwargs["text"])
 
     def test_timeout_returns_timeout_status(self):
         timeout = subprocess.TimeoutExpired("long command", 30, output=b"started")
@@ -158,6 +161,14 @@ class RunCommandTests(unittest.TestCase):
 
         self.assertIn("超过 30 秒", result)
         self.assertIn("started", result)
+
+    def test_command_output_decodes_utf8_and_system_encoded_bytes(self):
+        utf8_text = "具身 AGDR".encode("utf-8")
+        self.assertEqual(_command_output(utf8_text, None), "具身 AGDR")
+
+        system_encoded_text = "中文路径".encode("cp936")
+        with patch("agent.locale.getpreferredencoding", return_value="cp936"):
+            self.assertEqual(_command_output(system_encoded_text, None), "中文路径")
 
     def test_long_output_is_truncated(self):
         completed = subprocess.CompletedProcess(

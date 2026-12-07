@@ -1,11 +1,11 @@
 # TUI Agent
 
-这是一个用 Python 编写的终端 AI Agent，通过 DeepSeek API 与模型对话。项目支持多轮聊天、文件读写、命令运行确认、危险操作警告和上下文压缩。
+这是一个用 Python 编写的终端 AI Agent，通过 OpenAI 兼容的 Chat Completions API 与模型对话。项目支持多轮聊天、文件读写、命令运行确认、危险操作警告和上下文压缩。
 
 ## 技术与配置
 
 - 使用 Python 3.10 或更高版本实现程序逻辑，包括对话流程、工具执行和安全检查。
-- 使用 DeepSeek API，并采用 OpenAI 兼容的 Chat Completions 消息格式。
+- 使用 OpenAI 兼容的 Chat Completions API，可配置支持该接口的不同模型服务。
 - API 地址、密钥和模型名从环境变量读取，不要把真实密钥写入代码或提交到仓库，因为密钥泄露后可能被他人使用。
 - 尽量使用 Python 标准库，减少安装步骤。确需增加第三方依赖时，在依赖文件中记录。
 

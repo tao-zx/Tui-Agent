@@ -2,6 +2,7 @@
 
 import difflib
 import json
+import locale
 import os
 import re
 import subprocess
@@ -297,9 +298,7 @@ def run_command(workspace: Path, command: str) -> str:
             shell=True,
             cwd=workspace,
             capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
+            text=False,
             timeout=COMMAND_TIMEOUT_SECONDS,
             check=False,
         )
@@ -331,7 +330,12 @@ def _command_output(stdout: str | bytes | None, stderr: str | bytes | None) -> s
     output_parts = []
     for part in (stdout, stderr):
         if isinstance(part, bytes):
-            output_parts.append(part.decode("utf-8", errors="replace"))
+            try:
+                output_parts.append(part.decode("utf-8"))
+            except UnicodeDecodeError:
+                output_parts.append(
+                    part.decode(locale.getpreferredencoding(False), errors="replace")
+                )
         elif part:
             output_parts.append(part)
     return "".join(output_parts)
