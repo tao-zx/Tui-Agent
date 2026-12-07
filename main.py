@@ -1,4 +1,4 @@
-"""Run a single-turn terminal chat with the configured model."""
+"""Run a multi-turn terminal chat with the configured model."""
 
 import sys
 
@@ -13,24 +13,31 @@ def main() -> int:
         print(f"配置错误：{error}", file=sys.stderr)
         return 1
 
-    try:
-        user_text = input("你：").strip()
-    except (EOFError, KeyboardInterrupt):
-        print("\n已退出。")
-        return 0
+    messages: list[dict[str, str]] = []
+    while True:
+        try:
+            user_text = input("你：").strip()
+        except (EOFError, KeyboardInterrupt):
+            print("\n已退出。")
+            return 0
 
-    if not user_text:
-        print("请输入一条消息。", file=sys.stderr)
-        return 1
+        if user_text == "/exit":
+            print("已退出。")
+            return 0
+        if not user_text:
+            print("请输入一条消息。", file=sys.stderr)
+            continue
 
-    try:
-        reply = get_reply(config, [{"role": "user", "content": user_text}])
-    except ModelRequestError as error:
-        print(f"请求失败：{error}", file=sys.stderr)
-        return 1
+        messages.append({"role": "user", "content": user_text})
+        try:
+            reply = get_reply(config, messages.copy())
+        except ModelRequestError as error:
+            messages.pop()
+            print(f"请求失败：{error}", file=sys.stderr)
+            continue
 
-    print(f"模型：{reply}")
-    return 0
+        messages.append({"role": "assistant", "content": reply})
+        print(f"模型：{reply}")
 
 
 if __name__ == "__main__":
