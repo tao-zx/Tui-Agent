@@ -1,6 +1,6 @@
 # TUI Agent
 
-这是一个用 Python 编写的终端 AI Agent，通过 DeepSeek API 与模型对话。项目计划逐步实现多轮聊天、文件读写、运行命令、操作确认和上下文压缩等功能。
+这是一个用 Python 编写的终端 AI Agent，通过 DeepSeek API 与模型对话。项目支持多轮聊天、文件读写、命令运行确认、危险操作警告和上下文压缩。
 
 ## 技术与配置
 
@@ -11,7 +11,7 @@
 
 ## 运行与测试
 
-以下是计划中的命令，待程序实现后再确认：
+常用命令：
 
 - 启动：`python main.py --workspace .`
 - 测试：`python -m unittest discover -s tests`
