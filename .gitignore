@@ -1,0 +1,18 @@
+# Local secrets and environment configuration
+.env
+.env.*
+!.env.example
+config.local.json
+
+# Python cache and virtual environments
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Test and editor artifacts
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.vscode/
+.idea/
