@@ -13,7 +13,25 @@
 ## 环境要求
 
 - Python 3.10 或更高版本
-- DeepSeek API 配置（实现 API 接入后补充具体设置方法）
+- DeepSeek API
+
+## API 配置
+
+程序从环境变量读取 API 地址、密钥和模型名。课程中已配置过这些变量时，可以沿用现有配置。变量名为：
+
+- `OPENAI_BASE_URL`
+- `OPENAI_API_KEY`
+- `OPENAI_MODEL`
+
+`.env.example` 是不含真实密钥的配置示例。PowerShell 中可以在启动程序前设置当前终端会话的变量：
+
+```powershell
+$env:OPENAI_BASE_URL = "https://api.deepseek.com"
+$env:OPENAI_API_KEY = "你的 DeepSeek API key"
+$env:OPENAI_MODEL = "deepseek-chat"
+```
+
+不要把真实 API key 写入 `.env.example` 或提交到仓库。
 
 ## 运行
 
@@ -21,4 +39,8 @@
 
 ## 测试
 
-实现测试后补充测试命令。
+运行本地配置测试：
+
+```powershell
+python -m unittest discover -s tests
+```
