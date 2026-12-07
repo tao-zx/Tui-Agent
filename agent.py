@@ -11,6 +11,7 @@ from stat import S_IMODE
 from typing import Any
 
 from config import AgentConfig
+from context_manager import compact_if_needed
 from model_client import ChatCompletion, ModelRequestError, get_completion
 
 
@@ -370,6 +371,12 @@ def run_agent(
 ) -> str | None:
     """Run the model-tool loop, appending all exchanges to messages."""
     for step in range(1, max_steps + 1):
+        try:
+            if compact_if_needed(config, messages):
+                print("\n上下文过长，已自动压缩较早的对话。")
+        except ModelRequestError as error:
+            print(f"\n上下文压缩失败，将继续使用现有历史：{error}")
+
         completion: ChatCompletion = get_completion(config, messages, TOOL_SPECS)
         assistant_message = completion.message
         messages.append(assistant_message)

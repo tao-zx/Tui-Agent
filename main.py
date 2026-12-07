@@ -7,6 +7,7 @@ from typing import Any
 
 from agent import run_agent
 from config import ConfigurationError, load_config
+from context_manager import compact_messages
 from model_client import ModelRequestError
 
 
@@ -35,7 +36,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     print(f"工作目录：{workspace}")
-    print("输入 /exit 退出。")
+    print("输入 /compact 压缩对话，输入 /exit 退出。")
     messages: list[dict[str, Any]] = []
     while True:
         try:
@@ -47,6 +48,15 @@ def main(argv: list[str] | None = None) -> int:
         if user_text == "/exit":
             print("已退出。")
             return 0
+        if user_text == "/compact":
+            try:
+                if compact_messages(config, messages):
+                    print("对话历史已压缩，最初的任务说明已保留。")
+                else:
+                    print("目前没有可压缩的对话历史。")
+            except ModelRequestError as error:
+                print(f"压缩失败：{error}", file=sys.stderr)
+            continue
         if not user_text:
             print("请输入一条消息。", file=sys.stderr)
             continue
