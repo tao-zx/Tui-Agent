@@ -1,6 +1,7 @@
 """Tool execution and the model-tool loop for the terminal agent."""
 
 import json
+import subprocess
 from pathlib import Path, PureWindowsPath
 from typing import Any
 
@@ -11,8 +12,27 @@ from model_client import ChatCompletion, ModelRequestError, get_completion
 MAX_AGENT_STEPS = 10
 MAX_TOOL_RESULT = 4000
 MAX_DISPLAY_RESULT = 500
+COMMAND_TIMEOUT_SECONDS = 30
+MAX_COMMAND_OUTPUT = 3000
 
 TOOL_SPECS: list[dict[str, Any]] = [
+    {
+        "type": "function",
+        "function": {
+            "name": "run_command",
+            "description": "在工作目录中运行一条命令。程序会在执行前向用户确认",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "command": {
+                        "type": "string",
+                        "description": "要在工作目录运行的命令",
+                    }
+                },
+                "required": ["command"],
+            },
+        },
+    },
     {
         "type": "function",
         "function": {
@@ -65,17 +85,78 @@ def read_file(workspace: Path, path: str) -> str:
 
 def _tool_result(name: str, arguments: Any, workspace: Path) -> str:
     try:
-        if name != "read_file":
+        if not isinstance(arguments, dict):
+            raise ToolExecutionError("工具参数必须是对象")
+        if name == "read_file":
+            if not isinstance(arguments.get("path"), str):
+                raise ToolExecutionError("read_file 需要字符串参数 path")
+            result = read_file(workspace, arguments["path"])
+        elif name == "run_command":
+            if not isinstance(arguments.get("command"), str):
+                raise ToolExecutionError("run_command 需要字符串参数 command")
+            result = run_command(workspace, arguments["command"])
+        else:
             raise ToolExecutionError(f"未知工具：{name}")
-        if not isinstance(arguments, dict) or not isinstance(arguments.get("path"), str):
-            raise ToolExecutionError("read_file 需要字符串参数 path")
-        result = read_file(workspace, arguments["path"])
     except (OSError, RuntimeError, UnicodeError, ToolExecutionError) as error:
         result = f"工具错误：{error}"
 
     if len(result) > MAX_TOOL_RESULT:
         return result[:MAX_TOOL_RESULT] + f"\n……（结果过长，已截断，原长 {len(result)} 字符）"
     return result
+
+
+def run_command(workspace: Path, command: str) -> str:
+    """Ask the user before running a command in the workspace."""
+    if not command.strip():
+        raise ToolExecutionError("命令不能为空")
+
+    print(f"\n即将运行命令：\n  {command}\n工作目录：{workspace}")
+    try:
+        approval = input("允许执行吗？输入 y 执行，其他任意键拒绝：").strip().lower()
+    except (EOFError, KeyboardInterrupt):
+        return "用户拒绝执行这条命令。"
+
+    if approval != "y":
+        return "用户拒绝执行这条命令。"
+
+    try:
+        completed = subprocess.run(
+            command,
+            shell=True,
+            cwd=workspace,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=COMMAND_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as error:
+        output = _command_output(error.stdout, error.stderr)
+        return _format_command_result(
+            f"命令超过 {COMMAND_TIMEOUT_SECONDS} 秒，已终止。", output
+        )
+
+    output = _command_output(completed.stdout, completed.stderr)
+    return _format_command_result(f"退出码：{completed.returncode}", output)
+
+
+def _command_output(stdout: str | bytes | None, stderr: str | bytes | None) -> str:
+    output_parts = []
+    for part in (stdout, stderr):
+        if isinstance(part, bytes):
+            output_parts.append(part.decode("utf-8", errors="replace"))
+        elif part:
+            output_parts.append(part)
+    return "".join(output_parts)
+
+
+def _format_command_result(status: str, output: str) -> str:
+    if len(output) > MAX_COMMAND_OUTPUT:
+        output = output[:MAX_COMMAND_OUTPUT] + (
+            f"\n……（命令输出过长，已截断，原长 {len(output)} 字符）"
+        )
+    return f"{status}\n{output}" if output else status
 
 
 def _parse_arguments(value: Any) -> dict[str, Any]:
